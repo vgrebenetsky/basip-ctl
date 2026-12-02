@@ -36,7 +36,7 @@
 |---|---|---|
 | `ping`, `info`, `auth` | вибраним | `info --update` оновлює тип/модель/версію API у файлі |
 | `door-status` | вибраним | стан датчика дверей |
-| `backup` | вибраним | один архів `backup_<дата_час>.zip`, тека на пристрій: `settings.zip`, `users.zip`, `manifest.json`; `--settings` / `--users` |
+| `backup` | вибраним | один архів `backup_<дата_час>.zip`, тека на пристрій: `settings.zip`, `users.zip`, `manifest.json`; `--settings` / `--users`. Порядок: спершу дані користувачів, через 5 с — налаштування (інакше нові прошивки панелей «залипають» на експорті) |
 | `emergency-on` / `emergency-off` | лише `emergency=1` | замки з колонки `lock`; `--duration` (типово 43200 с) |
 | `open` | `--ip` обов'язковий | замки з колонки `lock`; `--unlock-time` |
 | `restore` | `--ip` обов'язковий | `--from backup_….zip`: кожному пристрою — його копія; перед відновленням — свіжа копія `…_before-restore.zip` (`--no-backup` вимикає) |

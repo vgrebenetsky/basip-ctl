@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // errNoOp — операції немає у профілі або пристрій відповідає 404/405 на всі варіанти шляху.
@@ -96,41 +95,13 @@ func (c *Client) CallJSON(op string, vars map[string]string, q url.Values, paylo
 	return data, err
 }
 
-// errExportLocked — панель повідомляє, що експорт «ще триває», хоча насправді він завис
-// після збою (HTTP 500). Знімається лише перезавантаженням пристрою.
-var errExportLocked = errors.New("експорт заблоковано попереднім збоєм — потрібне перезавантаження пристрою")
-
 // Download завантажує файл (архів). Відповідь у форматі JSON вважається помилкою.
-// Повторів після HTTP 5xx немає: на панелях збій залишає експорт «у процесі» і повтор
-// лише отримує HTTP 400. На HTTP 400 «... is being processed» чекаємо до 1 хв
-// (раптом експорт справді виконується), далі — errExportLocked.
+// Як у документації BAS-IP, архів запитується з Accept: application/zip.
 func (c *Client) Download(op string) ([]byte, error) {
 	c.long = true
-	// Як у документації BAS-IP: експорт запитується з Accept: application/zip.
-	// Ймовірна причина збою на панелях з API 2.21.0: на Accept: application/json вони відповідають HTTP 500 і блокують експорт.
 	c.accept = "application/zip"
 	defer func() { c.long = false; c.accept = "" }()
-	var data []byte
-	var hdr http.Header
-	var err error
-	deadline := time.Now().Add(time.Minute)
-	for {
-		data, hdr, err = c.Call(op, nil, nil, nil, "")
-		var oe *OpError
-		if err == nil || !errors.As(err, &oe) {
-			break
-		}
-		if oe.Code == 400 && strings.Contains(strings.ToLower(oe.Msg), "being processed") {
-			if time.Now().After(deadline) {
-				err = errExportLocked
-				break
-			}
-			logf("%s %s: пристрій повідомляє, що експорт триває, чекаємо 10 с", c.dev.IP, op)
-			time.Sleep(10 * time.Second)
-			continue
-		}
-		break
-	}
+	data, hdr, err := c.Call(op, nil, nil, nil, "")
 	if err != nil {
 		return nil, err
 	}

@@ -101,7 +101,6 @@ func cmdDoorStatus(a *App) int {
 			}
 			return opFail(err)
 		}
-		logf("%s door-status: %s", d.IP, strings.TrimSpace(string(data)))
 		var st doorState
 		if json.Unmarshal(data, &st) != nil {
 			return Result{Status: StError, Detail: "некоректна відповідь пристрою"}

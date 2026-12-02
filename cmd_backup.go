@@ -129,7 +129,6 @@ type backupResult struct {
 	notes   []string // частини, які пристрій не підтримує
 	failed  []string // частини, що завершилися помилкою
 	noneSup bool     // жодна з частин не підтримується
-	reboot  bool     // експорт завис на пристрої — допоможе перезавантаження
 }
 
 func (r backupResult) text() string {
@@ -146,8 +145,13 @@ func (r backupResult) text() string {
 	return t
 }
 
-// backupDevice знімає копію одного пристрою в архів. Частини (налаштування, дані користувачів)
-// незалежні: якщо одна не підтримується або дала збій, інша все одно потрапляє в архів.
+// Пауза між експортом даних користувачів і налаштувань.
+const backupPause = 5 * time.Second
+
+// backupDevice знімає копію одного пристрою в архів.
+// Порядок обов'язковий для нових прошивок панелей: спершу дані користувачів, потім — через 5 с —
+// налаштування. Інакше панель «залипає» на експорті даних користувачів.
+// Частини незалежні: якщо одна не підтримується або дала збій, інша все одно потрапляє в архів.
 func backupDevice(c *Client, d *Device, ar *Archive, settings, users bool) backupResult {
 	info, _ := c.Info()
 	if info != nil && d.Name == "" {
@@ -161,19 +165,24 @@ func backupDevice(c *Client, d *Device, ar *Archive, settings, users bool) backu
 		title string
 	}
 	parts := []part{
-		{settings, "backup_settings", "settings.zip", "налаштування"},
 		{users, "backup_users", "users.zip", "дані користувачів"},
+		{settings, "backup_settings", "settings.zip", "налаштування"},
 	}
 	asked := 0
-	for i, p := range parts {
+	sent := false // чи був уже запит експорту до пристрою
+	for _, p := range parts {
 		if !p.want {
 			continue
 		}
 		asked++
-		if i > 0 && len(r.done) > 0 {
-			// Коротка пауза між експортами: панелі гірше відпрацьовують два запити поспіль.
-			time.Sleep(2 * time.Second)
+		if !c.Has(p.op) {
+			r.notes = append(r.notes, p.title)
+			continue
 		}
+		if sent {
+			time.Sleep(backupPause)
+		}
+		sent = true
 		data, err := c.Download(p.op)
 		switch {
 		case err == nil:
@@ -183,10 +192,6 @@ func backupDevice(c *Client, d *Device, ar *Archive, settings, users bool) backu
 			r.notes = append(r.notes, p.title)
 		default:
 			r.failed = append(r.failed, p.title+": "+err.Error())
-			var oe *OpError
-			if errors.Is(err, errExportLocked) || (errors.As(err, &oe) && oe.Code >= 500) {
-				r.reboot = true
-			}
 		}
 	}
 	r.noneSup = asked > 0 && len(r.notes) == asked
@@ -200,8 +205,6 @@ func cmdBackup(a *App) int {
 	settings, users := a.backupParts()
 	a.printHeader("Резервне копіювання")
 	ar := newArchive("backup")
-	var stuckMu sync.Mutex
-	var stuck []string
 	res := a.RunAll(func(d *Device) Result {
 		c, fail := a.connect(d)
 		if fail != nil {
@@ -209,11 +212,6 @@ func cmdBackup(a *App) int {
 		}
 		part := newArchive("")
 		r := backupDevice(c, d, part, settings, users)
-		if r.reboot {
-			stuckMu.Lock()
-			stuck = append(stuck, d.IP)
-			stuckMu.Unlock()
-		}
 		if len(r.done) > 0 {
 			ar.mu.Lock()
 			ar.entries = append(ar.entries, part.entries...)
@@ -233,13 +231,6 @@ func cmdBackup(a *App) int {
 		}
 	})
 	a.writeArchive(ar, "Резервну копію збережено")
-	if len(stuck) > 0 {
-		sortIPs(stuck)
-		fmt.Fprintf(a.Out, "\nЕкспорт даних користувачів завис на %d пристр.: %s\n", len(stuck), strings.Join(stuck, ", "))
-		fmt.Fprintf(a.Out, "Перезавантажте їх і повторіть копію:\n  basip-ctl reboot --ip %s --wait\n  basip-ctl backup --ip %s\n",
-			strings.Join(stuck, ","), strings.Join(stuck, ","))
-		logf("експорт завис: %s", strings.Join(stuck, ","))
-	}
 	return a.Summarize(res)
 }
 

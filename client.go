@@ -87,15 +87,6 @@ func (c *Client) requestH(method, rawURL string, q url.Values, body []byte, ctyp
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
-	if resp.StatusCode >= 500 {
-		// Для збоїв пристрою записуємо в журнал початок відповіді — для діагностики.
-		snip := strings.TrimSpace(string(data))
-		if len(snip) > 300 {
-			snip = snip[:300]
-		}
-		logf("%s %s %s → %d (Accept: %s) %s", c.dev.IP, method, logURL, resp.StatusCode, accept, snip)
-		return resp.StatusCode, data, resp.Header, err
-	}
 	logf("%s %s %s → %d", c.dev.IP, method, logURL, resp.StatusCode)
 	return resp.StatusCode, data, resp.Header, err
 }
