@@ -100,11 +100,13 @@ func defaultConfig() *EndpointConfig {
 				Prefix: "/api/v1",
 				Ops: withOps(commonOps(), map[string]Endpoint{
 					"login": {Method: "GET", Path: "/login", Mode: "query"},
-					// Документація: GET /system/settings/export/tables. На прошивці 3.13.2 → 404, тому є запасні варіанти.
-					"backup_users": {Method: "GET", Path: "/system/settings/export/tables",
-						Alt: []string{"GET /system/settings/tables", "GET /system/settings/backup/tables"}},
-					"restore_users": {Method: "POST", Path: "/system/settings/export/tables", Field: "file",
-						Alt: []string{"POST /system/settings/import/tables", "POST /system/settings/tables"}},
+					// Перевірено на парку (API 1.3.5/1.3.7): таблиці віддає GET /system/settings/tables.
+					// Шлях з документації (/system/settings/export/tables) відповідає 404 — лишається запасним.
+					"backup_users": {Method: "GET", Path: "/system/settings/tables",
+						Alt: []string{"GET /system/settings/export/tables", "GET /system/settings/backup/tables"}},
+					// Відновлення — за аналогією з бекапом (ще не перевірено на контролерах).
+					"restore_users": {Method: "POST", Path: "/system/settings/tables", Field: "file",
+						Alt: []string{"POST /system/settings/export/tables", "POST /system/settings/import/tables"}},
 					// Документація: POST з параметрами oldPassword/newPassword. На прошивці 3.13.2 → 404.
 					"passwd_admin": {Method: "POST", Path: "/security/password/admin", Mode: "query", Old: "oldPassword", New: "newPassword",
 						Alt: []string{"POST /security/password/web/admin", "PATCH /security/password/admin", "PUT /security/password/admin"}},

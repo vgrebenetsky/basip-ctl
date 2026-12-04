@@ -49,7 +49,7 @@ func NewPinger(timeout time.Duration) *Pinger {
 // ModeText — опис способу перевірки для виводу.
 func (p *Pinger) ModeText() string {
 	if p.Mode == "icmp" {
-		return "ICMP (ping)"
+		return "ICMP (ping), запасна — TCP 80/443"
 	}
 	return "TCP 80/443 (немає прав на ICMP)"
 }
@@ -60,22 +60,35 @@ func (p *Pinger) Alive(ip string) bool {
 		args := append(append([]string{}, p.args...), ip)
 		ctx, cancel := context.WithTimeout(context.Background(), p.Timeout*2+5*time.Second)
 		defer cancel()
-		return exec.CommandContext(ctx, "ping", args...).Run() == nil
+		if exec.CommandContext(ctx, "ping", args...).Run() == nil {
+			return true
+		}
+		// Ping іноді губиться під навантаженням — перед висновком «недоступний» перевіряємо TCP.
+		if port := tcpPort(ip, p.Timeout*2); port != "" {
+			logf("%s: ping не відповів, TCP %s відповів", ip, port)
+			return true
+		}
+		return false
 	}
 	return tcpAlive(ip, p.Timeout*2)
 }
 
 // tcpAlive: успішне з'єднання або відмова у з'єднанні (RST) означають, що вузол у мережі.
 func tcpAlive(ip string, timeout time.Duration) bool {
+	return tcpPort(ip, timeout) != ""
+}
+
+// tcpPort повертає номер порту (80 або 443), на якому вузол відповів, або "" — якщо не відповів.
+func tcpPort(ip string, timeout time.Duration) string {
 	for _, port := range []string{"80", "443"} {
 		conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, port), timeout)
 		if err == nil {
 			conn.Close()
-			return true
+			return port
 		}
 		if errors.Is(err, syscall.ECONNREFUSED) {
-			return true
+			return port
 		}
 	}
-	return false
+	return ""
 }
