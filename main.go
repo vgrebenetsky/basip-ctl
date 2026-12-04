@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const appVersion = "0.2.9 (етап 2)"
+const appVersion = "0.2.10 (етап 2)"
 
 // defaultDevicesFile — файл пристроїв, що береться з поточного каталогу, якщо ім'я не вказано.
 const defaultDevicesFile = "devices.csv"
@@ -26,6 +26,7 @@ type Options struct {
 	IPArg    string
 	Password string
 	Workers  int
+	Retries  int // повтори входу та запитів на читання при мережевому збої
 	Timeout  time.Duration
 	PingWait time.Duration
 	Values   map[string]string
@@ -34,7 +35,7 @@ type Options struct {
 
 // Параметри, що потребують значення.
 var valueFlags = map[string]bool{
-	"ip": true, "password": true, "workers": true, "timeout": true,
+	"ip": true, "password": true, "workers": true, "timeout": true, "retries": true,
 	"report": true, "endpoints": true, "duration": true, "unlock-time": true, "from": true,
 }
 
@@ -116,6 +117,7 @@ func run(args []string) int {
 func parseArgs(args []string) (*Options, error) {
 	o := &Options{
 		Workers:  10,
+		Retries:  2,
 		Timeout:  5 * time.Second,
 		PingWait: time.Second,
 		Values:   map[string]string{},
@@ -180,6 +182,13 @@ func parseArgs(args []string) (*Options, error) {
 			return nil, fmt.Errorf("--workers: очікується число від 1 до 200")
 		}
 		o.Workers = n
+	}
+	if v, ok := o.Values["retries"]; ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 10 {
+			return nil, fmt.Errorf("--retries: очікується число від 0 до 10")
+		}
+		o.Retries = n
 	}
 	if v, ok := o.Values["timeout"]; ok {
 		n, err := strconv.Atoi(v)
@@ -333,6 +342,8 @@ func printHelp() {
   --dry-run           показати, що буде зроблено, без змін
   --workers <N>       кількість пристроїв, що обробляються одночасно (типово 10)
   --timeout <сек>     тайм-аут HTTP-запиту (типово 5)
+  --retries <N>       повтори входу та запитів на читання при мережевому збої,
+                      пауза 3 с (типово 2, 0 — без повторів)
   --report <файл>     зберегти результати у CSV
   --endpoints <файл>  файл профілів API (типово endpoints.json поруч з програмою)
   --json              (info) вивести дані у форматі JSON

@@ -90,7 +90,9 @@ func cmdDoorStatus(a *App) int {
 		if fail != nil {
 			return *fail
 		}
+		c.retry = true // запит лише на читання — повтор при мережевому збої безпечний
 		data, err := c.CallJSON("door_status", nil, nil, nil)
+		c.retry = false
 		if err != nil {
 			var oe *OpError
 			if errors.As(err, &oe) && strings.Contains(strings.ToLower(oe.Msg), "not activated") {

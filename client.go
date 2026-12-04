@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // Client — сеанс роботи з одним пристроєм.
@@ -23,6 +24,8 @@ type Client struct {
 	long  bool // довгий тайм-аут (завантаження файлів)
 	// accept — заголовок Accept для поточного запиту (порожньо — типовий JSON).
 	accept string
+	// retry — дозволено повтор при мережевому збої (лише вхід і запити на читання).
+	retry bool
 }
 
 func (a *App) NewClient(d *Device) *Client {
@@ -57,6 +60,39 @@ func (c *Client) requestH(method, rawURL string, q url.Values, body []byte, ctyp
 	if len(q) > 0 {
 		rawURL += "?" + q.Encode()
 	}
+	attempts := 1
+	if c.retry {
+		attempts += c.app.Opt.Retries
+	}
+	for n := 1; ; n++ {
+		code, data, hdr, err := c.doRequest(method, rawURL, logURL, body, ctype)
+		if err == nil || n >= attempts || !retriable(err) {
+			return code, data, hdr, err
+		}
+		logf("%s: %s — повтор %d з %d через %d с", c.dev.IP, netErrText(err), n, attempts-1, int(retryPause/time.Second))
+		time.Sleep(retryPause)
+	}
+}
+
+// Пауза перед повтором запиту після мережевого збою.
+const retryPause = 3 * time.Second
+
+// retriable — чи є помилка мережевим збоєм, після якого запит можна повторити
+// (пристрій нічого не відповів). Відповіді пристрою (400, 401, 429 тощо) сюди не потрапляють.
+func retriable(err error) bool {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	var ne net.Error
+	return (errors.As(err, &ne) && ne.Timeout()) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNREFUSED)
+}
+
+// doRequest — одна спроба HTTP-запиту.
+func (c *Client) doRequest(method, rawURL, logURL string, body []byte, ctype string) (int, []byte, http.Header, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -166,6 +202,8 @@ func (e *LoginError) Error() string { return e.Msg }
 // Login виконує вхід. Повторна спроба робиться лише якщо пристрій не прийняв сам формат запиту
 // (404/405 або «відсутні параметри»), але ніколи після відмови через невірний пароль.
 func (c *Client) Login(user, hash string) error {
+	c.retry = true
+	defer func() { c.retry = false }()
 	ep, ok := c.op("login")
 	if !ok {
 		return &LoginError{Kind: StUnsupported, Msg: "у профілі " + c.prof.Name + " немає операції login"}
@@ -245,6 +283,8 @@ type DevInfo struct {
 
 // Info запитує /api/info (без входу).
 func (c *Client) Info() (*DevInfo, error) {
+	c.retry = true
+	defer func() { c.retry = false }()
 	ep, ok := c.op("info")
 	if !ok {
 		ep = Endpoint{Method: "GET", Path: "/api/info"}
