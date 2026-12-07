@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const appVersion = "0.2.10 (етап 2)"
+const appVersion = "0.2.11 (етап 2)"
 
 // defaultDevicesFile — файл пристроїв, що береться з поточного каталогу, якщо ім'я не вказано.
 const defaultDevicesFile = "devices.csv"
@@ -36,6 +36,7 @@ type Options struct {
 // Параметри, що потребують значення.
 var valueFlags = map[string]bool{
 	"ip": true, "password": true, "workers": true, "timeout": true, "retries": true,
+	"name": true, "code": true, "type": true,
 	"report": true, "endpoints": true, "duration": true, "unlock-time": true, "from": true,
 }
 
@@ -56,6 +57,7 @@ var commands = map[string]func(*App) int{
 	"emergency-on":   cmdEmergencyOn,
 	"emergency-off":  cmdEmergencyOff,
 	"open":           cmdOpen,
+	"add-id":         cmdAddIdentifier,
 	"reboot":         cmdReboot,
 	"clear-logs":     cmdClearLogs,
 	"passwd-manager": cmdPasswdManager,
@@ -67,7 +69,7 @@ var plannedCommands = map[string]bool{}
 
 // Команди, для яких --ip обов'язковий (адреси або all).
 var requireIP = map[string]bool{
-	"open": true, "passwd-manager": true, "passwd-admin": true,
+	"open": true, "add-id": true, "passwd-manager": true, "passwd-admin": true,
 	"restore": true, "reboot": true, "clear-logs": true,
 }
 
@@ -321,6 +323,8 @@ func printHelp() {
   emergency-on    аварійний режим: відкрити замки (лише emergency=1), --duration сек (типово 12 год)
   emergency-off   вимкнути аварійний режим (лише emergency=1)
   open            відкрити замки з колонки lock            [--ip обов'язковий]
+  add-id          додати ідентифікатор: --type card|ukey|inputCode|qr|license_plate
+                  --code <код> --name <ім'я>; замок first, без обмежень [--ip обов'язковий]
   restore         відновлення з архіву backup --from файл   [--ip обов'язковий]
   reboot          перезавантаження, --wait — дочекатися     [--ip обов'язковий]
   clear-logs      очистити системні журнали, --save — зберегти перед очищенням [--ip обов'язковий]
