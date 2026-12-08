@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const appVersion = "0.2.11 (етап 2)"
+const appVersion = "0.2.12 (етап 2)"
 
 // defaultDevicesFile — файл пристроїв, що береться з поточного каталогу, якщо ім'я не вказано.
 const defaultDevicesFile = "devices.csv"
@@ -58,6 +58,8 @@ var commands = map[string]func(*App) int{
 	"emergency-off":  cmdEmergencyOff,
 	"open":           cmdOpen,
 	"add-id":         cmdAddIdentifier,
+	"find-id":        cmdFindIdentifier,
+	"del-id":         cmdDelIdentifier,
 	"reboot":         cmdReboot,
 	"clear-logs":     cmdClearLogs,
 	"passwd-manager": cmdPasswdManager,
@@ -69,7 +71,7 @@ var plannedCommands = map[string]bool{}
 
 // Команди, для яких --ip обов'язковий (адреси або all).
 var requireIP = map[string]bool{
-	"open": true, "add-id": true, "passwd-manager": true, "passwd-admin": true,
+	"open": true, "add-id": true, "del-id": true, "passwd-manager": true, "passwd-admin": true,
 	"restore": true, "reboot": true, "clear-logs": true,
 }
 
@@ -325,6 +327,9 @@ func printHelp() {
   open            відкрити замки з колонки lock            [--ip обов'язковий]
   add-id          додати ідентифікатор: --type card|ukey|inputCode|qr|license_plate
                   --code <код> --name <ім'я>; замок first, без обмежень [--ip обов'язковий]
+  find-id         знайти ідентифікатор: --type і --code, або --name (точний збіг імені)
+  del-id          видалити ідентифікатор(и): --type і --code, або --name; спочатку показує
+                  перелік знайденого і питає підтвердження              [--ip обов'язковий]
   restore         відновлення з архіву backup --from файл   [--ip обов'язковий]
   reboot          перезавантаження, --wait — дочекатися     [--ip обов'язковий]
   clear-logs      очистити системні журнали, --save — зберегти перед очищенням [--ip обов'язковий]

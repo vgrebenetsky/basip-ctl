@@ -53,6 +53,9 @@ func commonOps() map[string]Endpoint {
 		"emergency_off": {Method: "POST", Path: "/access/general/lock/close/emergency"},
 		// Документація Camdroid: POST /access/identifier — створення ідентифікатора.
 		"identifier_add": {Method: "POST", Path: "/access/identifier"},
+		// Список ідентифікаторів (limit, page_number, filter) та видалення кількох за uid.
+		"identifier_list":   {Method: "GET", Path: "/access/identifier/items"},
+		"identifier_delete": {Method: "DELETE", Path: "/access/identifier/items"},
 		"backup_settings": {Method: "GET", Path: "/system/settings/backup/all"},
 		// Підтверджено документацією: відновлення — POST multipart на той самий шлях.
 		"restore_settings": {Method: "POST", Path: "/system/settings/backup/all", Field: "file"},
@@ -236,6 +239,8 @@ var opTitles = []struct{ key, title string }{
 	{"emergency_on", "аварійний режим: увімк."},
 	{"emergency_off", "аварійний режим: вимк."},
 	{"identifier_add", "додати ідентифікатор"},
+	{"identifier_list", "список ідентифікаторів"},
+	{"identifier_delete", "видалити ідентифікатори"},
 	{"reboot", "перезавантаження"},
 	{"backup_settings", "копія налаштувань"},
 	{"restore_settings", "відновлення налаштувань"},
