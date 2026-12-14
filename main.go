@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const appVersion = "0.2.13 (етап 2)"
+const appVersion = "0.2.14 (етап 2)"
 
 // defaultDevicesFile — файл пристроїв, що береться з поточного каталогу, якщо ім'я не вказано.
 const defaultDevicesFile = "devices.csv"
@@ -354,7 +354,8 @@ func printHelp() {
   --duration <сек>    (emergency-on) тривалість, 1..604800, типово 43200
   --unlock-time <сек> (open) час відкриття; без параметра — як налаштовано на пристрої
   --ntp <сервер>      (set-time) сервер NTP, NTP вмикається
-  --tz <пояс>         (set-time) UTC-12:00 … UTC+14:00, наприклад UTC+02:00
+  --tz <пояс>         (set-time) UTC-12:00 … UTC+14:00, наприклад UTC+02:00;
+                      UTC-9:30 / UTC-09:30, UTC±00:00 / UTC+00:00 — рівнозначні
   --dst on|off        (set-time) перехід на літній час
   --start/--end <правило> (set-time, з --dst) «місяць,день,година», типово
                       3,last_sunday,3 і 10,last_sunday,4; день: last_sunday, first_sunday,

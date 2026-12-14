@@ -13,7 +13,9 @@ import (
 // ---------- set-time / get-time: NTP, часовий пояс, перехід на літній час ----------
 // Шляхи — за документацією CR-02BD: /network/ntp, /network/timezone, /network/dst (GET і POST).
 
-// Допустимі часові пояси (документація BAS-IP).
+// Допустимі часові пояси (документація BAS-IP: CR-02BD і Android-панелі).
+// Написання на пристроях різне (UTC-09:30 / UTC-9:30, UTC+00:00 / UTC±00:00),
+// тому порівняння йде за нормалізованим ключем tzKey.
 var timezones = []string{
 	"UTC-12:00", "UTC-11:00", "UTC-10:00", "UTC-09:30", "UTC-09:00", "UTC-08:00", "UTC-07:00",
 	"UTC-06:00", "UTC-05:00", "UTC-04:00", "UTC-03:30", "UTC-03:00", "UTC-02:00", "UTC-01:00",
@@ -21,7 +23,57 @@ var timezones = []string{
 	"UTC+05:00", "UTC+05:30", "UTC+05:45", "UTC+06:00", "UTC+06:30", "UTC+07:00", "UTC+08:00",
 	"UTC+08:45", "UTC+09:00", "UTC+09:30", "UTC+10:00", "UTC+10:30", "UTC+11:00", "UTC+12:00",
 	"UTC+12:45", "UTC+13:00", "UTC+14:00",
+	// Лише на Android-панелях.
+	"UTC-04:30", "UTC+08:30", "UTC+11:30",
 }
+
+// tzKey нормалізує запис пояса: «UTC-9:30» і «UTC-09:30» → «-09:30», «UTC±00:00» → «+00:00».
+// Повертає "" для некоректного запису.
+func tzKey(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) < 3 || !strings.EqualFold(s[:3], "UTC") {
+		return ""
+	}
+	s = s[3:]
+	sign := "+"
+	switch {
+	case strings.HasPrefix(s, "±"):
+		s = strings.TrimPrefix(s, "±")
+	case strings.HasPrefix(s, "+"):
+		s = s[1:]
+	case strings.HasPrefix(s, "-"):
+		sign, s = "-", s[1:]
+	default:
+		return ""
+	}
+	p := strings.Split(s, ":")
+	if len(p) != 2 {
+		return ""
+	}
+	h, err1 := strconv.Atoi(p[0])
+	m, err2 := strconv.Atoi(p[1])
+	if err1 != nil || err2 != nil || h < 0 || h > 14 || m < 0 || m > 59 || len(p[1]) != 2 {
+		return ""
+	}
+	if h == 0 && m == 0 {
+		sign = "+"
+	}
+	return fmt.Sprintf("%s%02d:%02d", sign, h, m)
+}
+
+// panelTZ — написання пояса в стилі Android-панелей (UTC-9:30, UTC±00:00).
+func panelTZ(key string) string {
+	if key == "+00:00" {
+		return "UTC±00:00"
+	}
+	if key[0] == '-' && key[1] == '0' {
+		return "UTC-" + key[2:]
+	}
+	return "UTC" + key
+}
+
+// isPanel — Android-панель (поля NTP і часового поясу відрізняються від CR-02BD).
+func isPanel(d *Device) bool { return strings.EqualFold(d.Type, "panel") }
 
 // Допустимі значення дня для правил DST (документація BAS-IP).
 var dstDays = []string{
@@ -34,9 +86,21 @@ type ntpCfg struct {
 	Enabled bool   `json:"enabled"`
 }
 
+// tzCfg: CR-02BD повертає current_timezone, Android-панелі — timezone.
 type tzCfg struct {
-	Current string   `json:"current_timezone"`
-	List    []string `json:"timezones_list,omitempty"`
+	Current  string   `json:"current_timezone"`
+	Timezone string   `json:"timezone"`
+	List     []string `json:"timezones_list,omitempty"`
+}
+
+func (t *tzCfg) current() string {
+	if t == nil {
+		return ""
+	}
+	if t.Current != "" {
+		return t.Current
+	}
+	return t.Timezone
 }
 
 type dstRule struct {
@@ -106,7 +170,7 @@ func (t *tzCfg) text() string {
 	if t == nil {
 		return "—"
 	}
-	return dash(t.Current)
+	return dash(t.current())
 }
 
 // parseDSTRule розбирає «місяць,день,година», наприклад 3,last_sunday,3.
@@ -249,11 +313,14 @@ func cmdSetTime(a *App) int {
 		fmt.Fprintln(os.Stderr, "Помилка: --ntp — ім'я або IP-адреса сервера без пробілів")
 		return 2
 	}
+	tzWant := ""
 	if tz != "" {
 		ok := false
-		for _, z := range timezones {
-			if strings.EqualFold(z, tz) {
-				tz, ok = z, true
+		if k := tzKey(tz); k != "" {
+			for _, z := range timezones {
+				if tzKey(z) == k {
+					tz, tzWant, ok = z, k, true
+				}
 			}
 		}
 		if !ok {
@@ -322,10 +389,20 @@ func cmdSetTime(a *App) int {
 			}
 			if _, err := c.CallJSON(op, nil, nil, payload); err != nil {
 				failed++
-				if errors.Is(err, errNoOp) {
+				var oe *OpError
+				low := ""
+				if errors.As(err, &oe) {
+					low = strings.ToLower(oe.Msg)
+				}
+				switch {
+				case errors.Is(err, errNoOp):
 					unsupported++
 					parts = append(parts, title+": не підтримується")
-				} else {
+				case strings.Contains(low, "ntp is not enabled") || strings.Contains(low, "ntp is disabled"):
+					parts = append(parts, title+": NTP вимкнено на пристрої — задайте --ntp")
+				case strings.Contains(low, "disable dst"):
+					parts = append(parts, title+": Вимкніть DST для встановлення таймзони — додайте --dst off")
+				default:
 					parts = append(parts, title+": "+err.Error())
 				}
 				return
@@ -336,16 +413,41 @@ func cmdSetTime(a *App) int {
 
 		if server != "" {
 			same := n != nil && n.Enabled && strings.EqualFold(n.Server, server)
-			step("NTP", same, server, "ntp_set", ntpCfg{Server: server, Enabled: true}, "змінено на "+server)
+			var payload any = ntpCfg{Server: server, Enabled: true}
+			if isPanel(d) {
+				// Android-панелі вимагають use_default (false — власний сервер).
+				payload = map[string]any{"enabled": true, "use_default": false, "custom_server": server}
+			}
+			step("NTP", same, server, "ntp_set", payload, "змінено на "+server)
 		}
 		if tz != "" {
-			if t != nil && len(t.List) > 0 && !containsStr(t.List, tz) {
+			// Пояс надсилається в написанні самого пристрою (з його timezones_list).
+			devTZ := ""
+			if t != nil {
+				for _, z := range t.List {
+					if tzKey(z) == tzWant {
+						devTZ = z
+					}
+				}
+			}
+			if devTZ == "" {
+				if isPanel(d) {
+					devTZ = panelTZ(tzWant)
+				} else {
+					devTZ = tz
+				}
+			}
+			if t != nil && len(t.List) > 0 && !containsKey(t.List, tzWant) {
 				total++
 				failed++
 				parts = append(parts, "пояс: "+tz+" відсутній у переліку пристрою")
 			} else {
-				same := t != nil && t.Current == tz
-				step("пояс", same, tz, "timezone_set", tzCfg{Current: tz}, "змінено на "+tz)
+				same := t != nil && tzKey(t.current()) == tzWant
+				var payload any = map[string]any{"current_timezone": devTZ}
+				if isPanel(d) {
+					payload = map[string]any{"timezone": devTZ}
+				}
+				step("пояс", same, devTZ, "timezone_set", payload, "змінено на "+devTZ)
 			}
 		}
 		if want != nil {
@@ -371,9 +473,10 @@ func cmdSetTime(a *App) int {
 	return a.Summarize(res)
 }
 
-func containsStr(list []string, s string) bool {
+// containsKey — чи є пояс (за нормалізованим ключем) у переліку пристрою.
+func containsKey(list []string, key string) bool {
 	for _, v := range list {
-		if v == s {
+		if tzKey(v) == key {
 			return true
 		}
 	}
