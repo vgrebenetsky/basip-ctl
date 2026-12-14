@@ -154,13 +154,41 @@ func capitalize(s string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
+// reportColumns — дані результату, що дають додаткові колонки звіту CSV.
+type reportColumns interface {
+	reportHeader() []string
+	reportValues() []string
+}
+
 // writeReport зберігає результати у CSV (UTF-8 з BOM, розділювач «;» — для Excel).
 func writeReport(path string, results []Result) error {
 	var b strings.Builder
-	b.WriteString("\uFEFFip;модель;результат;деталі\r\n")
+	// Додаткові колонки, якщо дані результату їх надають (наприклад, get-time).
+	var extra []string
 	for _, r := range results {
-		detail := strings.ReplaceAll(r.Detail, ";", ",")
-		fmt.Fprintf(&b, "%s;%s;%s;%s\r\n", r.Dev.IP, r.Dev.Name, statusSingle[r.Status], detail)
+		if rc, ok := r.Data.(reportColumns); ok {
+			extra = rc.reportHeader()
+			break
+		}
+	}
+	clean := func(v string) string { return strings.ReplaceAll(v, ";", ",") }
+	b.WriteString("\uFEFFip;модель;результат;деталі")
+	for _, h := range extra {
+		b.WriteString(";" + h)
+	}
+	b.WriteString("\r\n")
+	for _, r := range results {
+		fmt.Fprintf(&b, "%s;%s;%s;%s", r.Dev.IP, r.Dev.Name, statusSingle[r.Status], clean(r.Detail))
+		if len(extra) > 0 {
+			vals := make([]string, len(extra))
+			if rc, ok := r.Data.(reportColumns); ok {
+				copy(vals, rc.reportValues())
+			}
+			for _, v := range vals {
+				b.WriteString(";" + clean(v))
+			}
+		}
+		b.WriteString("\r\n")
 	}
 	return os.WriteFile(path, []byte(b.String()), 0o644)
 }

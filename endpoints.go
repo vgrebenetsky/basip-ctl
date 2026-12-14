@@ -56,6 +56,13 @@ func commonOps() map[string]Endpoint {
 		// Список ідентифікаторів (limit, page_number, filter) та видалення кількох за uid.
 		"identifier_list":   {Method: "GET", Path: "/access/identifier/items"},
 		"identifier_delete": {Method: "DELETE", Path: "/access/identifier/items"},
+		// Час: NTP, часовий пояс, перехід на літній час (документація CR-02BD).
+		"ntp_get":      {Method: "GET", Path: "/network/ntp"},
+		"ntp_set":      {Method: "POST", Path: "/network/ntp"},
+		"timezone_get": {Method: "GET", Path: "/network/timezone"},
+		"timezone_set": {Method: "POST", Path: "/network/timezone"},
+		"dst_get":      {Method: "GET", Path: "/network/dst"},
+		"dst_set":      {Method: "POST", Path: "/network/dst"},
 		"backup_settings": {Method: "GET", Path: "/system/settings/backup/all"},
 		// Підтверджено документацією: відновлення — POST multipart на той самий шлях.
 		"restore_settings": {Method: "POST", Path: "/system/settings/backup/all", Field: "file"},
@@ -241,6 +248,12 @@ var opTitles = []struct{ key, title string }{
 	{"identifier_add", "додати ідентифікатор"},
 	{"identifier_list", "список ідентифікаторів"},
 	{"identifier_delete", "видалити ідентифікатори"},
+	{"ntp_get", "NTP: прочитати"},
+	{"ntp_set", "NTP: встановити"},
+	{"timezone_get", "часовий пояс: прочитати"},
+	{"timezone_set", "часовий пояс: встановити"},
+	{"dst_get", "літній час (DST): прочитати"},
+	{"dst_set", "літній час (DST): встановити"},
 	{"reboot", "перезавантаження"},
 	{"backup_settings", "копія налаштувань"},
 	{"restore_settings", "відновлення налаштувань"},

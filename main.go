@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const appVersion = "0.2.12 (етап 2)"
+const appVersion = "0.2.13 (етап 2)"
 
 // defaultDevicesFile — файл пристроїв, що береться з поточного каталогу, якщо ім'я не вказано.
 const defaultDevicesFile = "devices.csv"
@@ -37,6 +37,7 @@ type Options struct {
 var valueFlags = map[string]bool{
 	"ip": true, "password": true, "workers": true, "timeout": true, "retries": true,
 	"name": true, "code": true, "type": true,
+	"ntp": true, "tz": true, "dst": true, "start": true, "end": true,
 	"report": true, "endpoints": true, "duration": true, "unlock-time": true, "from": true,
 }
 
@@ -60,6 +61,8 @@ var commands = map[string]func(*App) int{
 	"add-id":         cmdAddIdentifier,
 	"find-id":        cmdFindIdentifier,
 	"del-id":         cmdDelIdentifier,
+	"get-time":       cmdGetTime,
+	"set-time":       cmdSetTime,
 	"reboot":         cmdReboot,
 	"clear-logs":     cmdClearLogs,
 	"passwd-manager": cmdPasswdManager,
@@ -71,7 +74,7 @@ var plannedCommands = map[string]bool{}
 
 // Команди, для яких --ip обов'язковий (адреси або all).
 var requireIP = map[string]bool{
-	"open": true, "add-id": true, "del-id": true, "passwd-manager": true, "passwd-admin": true,
+	"open": true, "add-id": true, "del-id": true, "set-time": true, "passwd-manager": true, "passwd-admin": true,
 	"restore": true, "reboot": true, "clear-logs": true,
 }
 
@@ -330,6 +333,9 @@ func printHelp() {
   find-id         знайти ідентифікатор: --type і --code, або --name (точний збіг імені)
   del-id          видалити ідентифікатор(и): --type і --code, або --name; спочатку показує
                   перелік знайденого і питає підтвердження              [--ip обов'язковий]
+  get-time        показати NTP, часовий пояс і DST, з групуванням однакових налаштувань
+  set-time        встановити час: --ntp <сервер>, --tz <пояс>, --dst on|off (хоча б один);
+                  змінюється лише задане, однакове — «вже встановлено»  [--ip обов'язковий]
   restore         відновлення з архіву backup --from файл   [--ip обов'язковий]
   reboot          перезавантаження, --wait — дочекатися     [--ip обов'язковий]
   clear-logs      очистити системні журнали, --save — зберегти перед очищенням [--ip обов'язковий]
@@ -347,6 +353,14 @@ func printHelp() {
   --no-backup         (restore) не робити копію перед відновленням
   --duration <сек>    (emergency-on) тривалість, 1..604800, типово 43200
   --unlock-time <сек> (open) час відкриття; без параметра — як налаштовано на пристрої
+  --ntp <сервер>      (set-time) сервер NTP, NTP вмикається
+  --tz <пояс>         (set-time) UTC-12:00 … UTC+14:00, наприклад UTC+02:00
+  --dst on|off        (set-time) перехід на літній час
+  --start/--end <правило> (set-time, з --dst) «місяць,день,година», типово
+                      3,last_sunday,3 і 10,last_sunday,4; день: last_sunday, first_sunday,
+                      second_sunday, fourth_sunday, last_saturday, first_saturday,
+                      last_friday, last_thursday, friday_before_last_sunday,
+                      saturday_before_last_sunday
   --yes               не питати підтвердження
   --dry-run           показати, що буде зроблено, без змін
   --workers <N>       кількість пристроїв, що обробляються одночасно (типово 10)
