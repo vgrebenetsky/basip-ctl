@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,46 +20,210 @@ func (a *App) pickPasswordCheck(targets []*Device) func(string) error {
 }
 
 // ---------- passwd-manager ----------
+// Обліковий запис manager є лише на Android-панелях (device_type = panel).
+// Режими: --info (стан), без опцій (зміна пароля, лише де manager увімкнено),
+// --enable (увімкнути зі старим паролем), --force (новий пароль + увімкнути),
+// --disable (вимкнути). Перед кожною дією читається стан is_enabled.
+
+// Набір спецсимволів пароля manager — за шаблоном документації AA-12FB.
+const managerSpecials = "#?!@$%^&*-"
+
+// checkManager — ^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[#?!@$%^&*-])[a-zA-Z\d#?!@$%^&*-]{8,32}$
+func checkManager(p string) error {
+	if len(p) < 8 || len(p) > 32 {
+		return errors.New("довжина має бути від 8 до 32 символів")
+	}
+	var lo, up, dg, sp bool
+	for _, c := range p {
+		switch {
+		case c >= 'a' && c <= 'z':
+			lo = true
+		case c >= 'A' && c <= 'Z':
+			up = true
+		case c >= '0' && c <= '9':
+			dg = true
+		case strings.ContainsRune(managerSpecials, c):
+			sp = true
+		default:
+			return fmt.Errorf("недопустимий символ %q (дозволені латинські літери, цифри та %s)", c, managerSpecials)
+		}
+	}
+	if !lo || !up || !dg || !sp {
+		return errors.New("потрібні мала й велика латинська літера, цифра та спецсимвол " + managerSpecials)
+	}
+	return nil
+}
+
+const managerPanelsOnly = "manager є лише на панелях"
+
+// splitPanels відокремлює пристрої, які за типом у файлі точно не панелі.
+// Пристрої без типу залишаються — тип визначиться після входу.
+func splitPanels(devs []*Device) (keep, others []*Device) {
+	for _, d := range devs {
+		if d.Type != "" && !isPanel(d) {
+			others = append(others, d)
+		} else {
+			keep = append(keep, d)
+		}
+	}
+	return
+}
+
+// printGroupedSkip — один рядок замість окремого рядка на кожен пропущений пристрій.
+func (a *App) printGroupedSkip(reason string, devs []*Device) {
+	if len(devs) == 0 {
+		return
+	}
+	var ips []string
+	for _, d := range devs {
+		ips = append(ips, d.IP)
+	}
+	sortIPs(ips)
+	list := strings.Join(ips, ", ")
+	if len(ips) > 10 {
+		list = strings.Join(ips[:10], ", ") + fmt.Sprintf(", … ще %d", len(ips)-10)
+	}
+	fmt.Fprintf(a.Out, "– пропущено, %s: %d (%s)\n\n", reason, len(devs), list)
+	logf("пропущено, %s: %s", reason, strings.Join(ips, ", "))
+}
 
 func cmdPasswdManager(a *App) int {
-	targets := a.eligible(nil)
-	if !a.planned("Змінити пароль manager", targets) {
-		return 0
+	mode := ""
+	for _, m := range []string{"info", "enable", "force", "disable"} {
+		if a.Opt.Bools[m] {
+			if mode != "" {
+				fmt.Fprintf(os.Stderr, "Помилка: --%s і --%s не можна задавати разом\n", mode, m)
+				return 2
+			}
+			mode = m
+		}
 	}
-	newPass, err := askNewPassword("BASIP_NEW_PASSWORD", "Новий пароль manager", a.pickPasswordCheck(targets))
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "Помилка:", err)
+	if mode != "info" && a.Opt.IPArg == "" {
+		fmt.Fprintln(os.Stderr, "Помилка: для зміни облікового запису manager обов'язковий параметр --ip (адреси або all)")
 		return 2
 	}
-	force := a.Opt.Bools["force"]
-	a.printHeader("Зміна пароля manager")
+
+	all := a.Devices
+	panels, others := splitPanels(all)
+	var targets []*Device
+	for _, d := range panels {
+		if !d.SkipAuth() {
+			targets = append(targets, d)
+		}
+	}
+
+	newPass := ""
+	if mode != "info" {
+		q := map[string]string{
+			"":        "Змінити пароль manager (де manager увімкнено)",
+			"enable":  "Увімкнути manager (зі старим паролем)",
+			"force":   "Змінити пароль manager і увімкнути його",
+			"disable": "Вимкнути manager",
+		}[mode]
+		if len(others) > 0 {
+			q += fmt.Sprintf("; не панелі пропускаються: %d", len(others))
+		}
+		if !a.planned(q, targets) {
+			return 0
+		}
+		if mode == "" || mode == "force" {
+			var err error
+			newPass, err = askNewPassword("BASIP_NEW_PASSWORD", "Новий пароль manager", checkManager)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Помилка:", err)
+				return 2
+			}
+		}
+	}
+
+	title := map[string]string{"info": "Стан облікового запису manager", "": "Зміна пароля manager",
+		"enable": "Увімкнення manager", "force": "Зміна пароля й увімкнення manager", "disable": "Вимкнення manager"}[mode]
+	a.Devices = panels
+	a.printHeader(title)
+	a.printGroupedSkip(managerPanelsOnly, others)
+
+	var mu sync.Mutex
+	on, off := 0, 0
 	res := a.RunAll(func(d *Device) Result {
 		c, fail := a.connect(d)
 		if fail != nil {
 			return *fail
 		}
-		note := ""
+		if !isPanel(d) {
+			return Result{Status: StSkipped, Detail: managerPanelsOnly}
+		}
+		c.retry = true // читання стану — повтор при мережевому збої безпечний
 		enabled, known, err := c.ManagerStatus()
-		switch {
-		case err == nil && known && !enabled && !force:
-			return Result{Status: StSkipped, Detail: "обліковий запис manager вимкнено (--force — змінити все одно)"}
-		case err == nil && known && !enabled:
-			note = " (manager вимкнено, змінено з --force)"
-		case err == nil && known:
-			note = " (manager увімкнено)"
-		default:
-			note = " (стан manager визначити не вдалося)"
+		c.retry = false
+		if err != nil {
+			return Result{Status: StError, Detail: "не вдалося прочитати стан manager: " + err.Error()}
 		}
-		// Стан облікового запису не змінюємо: передаємо поточний, якщо його вдалося визначити.
-		var keep *bool
-		if err == nil && known {
-			keep = &enabled
+		if !known {
+			return Result{Status: StError, Detail: "не вдалося прочитати стан manager: некоректна відповідь пристрою"}
 		}
-		if err := c.SetPassword("passwd_manager", "", newPass, keep); err != nil {
-			return opFail(err)
+		set := func(payload map[string]any) error {
+			_, err := c.CallJSON("passwd_manager", nil, nil, payload)
+			return err
 		}
-		return Result{Status: StOK, Detail: "пароль manager змінено" + note}
+		switch mode {
+		case "info":
+			mu.Lock()
+			if enabled {
+				on++
+			} else {
+				off++
+			}
+			mu.Unlock()
+			if enabled {
+				return Result{Status: StOK, Detail: "manager увімкнено"}
+			}
+			return Result{Status: StOK, Detail: "manager вимкнено"}
+		case "":
+			if !enabled {
+				return Result{Status: StSkipped, Detail: "manager вимкнено (--enable або --force)"}
+			}
+			if err := set(map[string]any{"is_enabled": true, "new_password": newPass}); err != nil {
+				return opFail(err)
+			}
+			return Result{Status: StOK, Detail: "пароль manager змінено"}
+		case "enable":
+			if enabled {
+				return Result{Status: StSkipped, Detail: "вже увімкнено"}
+			}
+			if err := set(map[string]any{"is_enabled": true}); err != nil {
+				var oe *OpError
+				if errors.As(err, &oe) && strings.Contains(strings.ToLower(oe.Msg), "new_password") {
+					return Result{Status: StError, Detail: "панель вимагає новий пароль для ввімкнення — використайте --force"}
+				}
+				return opFail(err)
+			}
+			return Result{Status: StOK, Detail: "manager увімкнено"}
+		case "force":
+			if err := set(map[string]any{"is_enabled": true, "new_password": newPass}); err != nil {
+				return opFail(err)
+			}
+			if enabled {
+				return Result{Status: StOK, Detail: "пароль manager змінено"}
+			}
+			return Result{Status: StOK, Detail: "пароль manager змінено, manager увімкнено"}
+		case "disable":
+			if !enabled {
+				return Result{Status: StSkipped, Detail: "вже вимкнено"}
+			}
+			if err := set(map[string]any{"is_enabled": false}); err != nil {
+				return opFail(err)
+			}
+			return Result{Status: StOK, Detail: "manager вимкнено"}
+		}
+		return Result{Status: StError, Detail: "невідомий режим"}
 	})
+	a.Devices = all
+	for _, d := range others {
+		res = append(res, Result{Dev: d, Status: StSkipped, Detail: managerPanelsOnly})
+	}
+	if mode == "info" && on+off > 0 {
+		fmt.Fprintf(a.Out, "\nManager: увімкнено %d | вимкнено %d\n", on, off)
+	}
 	return a.Summarize(res)
 }
 

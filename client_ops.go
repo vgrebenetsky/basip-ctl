@@ -206,7 +206,6 @@ func (c *Client) ManagerStatus() (enabled bool, known bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	logf("%s: стан manager — відповідь: %s", c.dev.IP, strings.TrimSpace(string(data)))
 	var m map[string]any
 	if json.Unmarshal(data, &m) != nil {
 		return false, false, nil

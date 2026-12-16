@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const appVersion = "0.2.14 (етап 2)"
+const appVersion = "0.2.15 (етап 2)"
 
 // defaultDevicesFile — файл пристроїв, що береться з поточного каталогу, якщо ім'я не вказано.
 const defaultDevicesFile = "devices.csv"
@@ -43,7 +43,7 @@ var valueFlags = map[string]bool{
 
 // Параметри-перемикачі.
 var boolFlags = map[string]bool{
-	"https": true, "yes": true, "dry-run": true, "json": true, "force": true,
+	"https": true, "yes": true, "dry-run": true, "json": true, "force": true, "info": true, "enable": true, "disable": true,
 	"wait": true, "save": true, "update": true, "no-file": true, "no-backup": true, "settings": true, "users": true,
 }
 
@@ -74,7 +74,7 @@ var plannedCommands = map[string]bool{}
 
 // Команди, для яких --ip обов'язковий (адреси або all).
 var requireIP = map[string]bool{
-	"open": true, "add-id": true, "del-id": true, "set-time": true, "passwd-manager": true, "passwd-admin": true,
+	"open": true, "add-id": true, "del-id": true, "set-time": true, "passwd-admin": true,
 	"restore": true, "reboot": true, "clear-logs": true,
 }
 
@@ -339,7 +339,10 @@ func printHelp() {
   restore         відновлення з архіву backup --from файл   [--ip обов'язковий]
   reboot          перезавантаження, --wait — дочекатися     [--ip обов'язковий]
   clear-logs      очистити системні журнали, --save — зберегти перед очищенням [--ip обов'язковий]
-  passwd-manager  змінити пароль manager, --force — навіть якщо вимкнено [--ip обов'язковий]
+  passwd-manager  обліковий запис manager (лише панелі): без опцій — змінити пароль, де
+                  manager увімкнено; --info — стан; --enable — увімкнути зі старим паролем;
+                  --force — новий пароль і ввімкнути; --disable — вимкнути
+                  [--ip обов'язковий, крім --info]
   passwd-admin    змінити пароль admin, новий хеш пишеться у файл     [--ip обов'язковий]
   api-map         показати, які запити API надсилаються пристроям кожного типу
 
